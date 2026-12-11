@@ -1,0 +1,79 @@
+"""Data model for the device info reply."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+_INT_RE = re.compile(r"-?\d+")
+
+
+def _int(value: str | None) -> int | None:
+    if value is None:
+        return None
+    match = _INT_RE.search(value)
+    return int(match.group()) if match else None
+
+
+def _bool(value: str | None) -> bool | None:
+    number = _int(value)
+    return None if number is None else number != 0
+
+
+@dataclass(frozen=True)
+class EclipsState:
+    """Parsed reply to the device info command.
+
+    Any field is ``None`` if the firmware did not report it. ``raw`` keeps every
+    ``key: value`` line as sent by the bike.
+    """
+
+    battery_level: int | None = None  # SOC, %
+    battery_voltage_mv: int | None = None  # VBat
+    battery_current_ma: int | None = None  # iBat, positive = charging
+    charge_status: tuple[int, int] | None = None  # Chg, (3, x) seen while charging
+    usb_connected: bool | None = None  # USB
+    front_light: bool | None = None  # FL
+    rear_light: bool | None = None  # RL
+    speed_kmh: int | None = None  # Speed, from the hub dynamo
+    power_state: int | None = None  # Power State, 0 = riding, 2 = stationary on USB
+    firmware_version: str | None = None  # FW
+    eeprom_version: str | None = None  # EEPROM_Ver
+    uid: str | None = None  # UID
+    raw: dict[str, str] = field(default_factory=dict, compare=False)
+
+    @property
+    def charging(self) -> bool | None:
+        """Whether the battery is being charged (first ``Chg`` value non-zero)."""
+        return None if self.charge_status is None else self.charge_status[0] != 0
+
+    @classmethod
+    def from_text(cls, text: str) -> EclipsState:
+        """Parse the newline separated ``Key: value`` reply."""
+        raw: dict[str, str] = {}
+        for line in text.splitlines():
+            key, sep, value = line.partition(":")
+            if sep and key.strip():
+                raw[key.strip()] = value.strip()
+
+        charge_status = None
+        if chg := raw.get("Chg"):
+            numbers = _INT_RE.findall(chg)
+            if len(numbers) >= 2:
+                charge_status = (int(numbers[0]), int(numbers[1]))
+
+        return cls(
+            battery_level=_int(raw.get("SOC")),
+            battery_voltage_mv=_int(raw.get("VBat")),
+            battery_current_ma=_int(raw.get("iBat")),
+            charge_status=charge_status,
+            usb_connected=_bool(raw.get("USB")),
+            front_light=_bool(raw.get("FL")),
+            rear_light=_bool(raw.get("RL")),
+            speed_kmh=_int(raw.get("Speed")),
+            power_state=_int(raw.get("Power State")),
+            firmware_version=raw.get("FW") or None,
+            eeprom_version=raw.get("EEPROM_Ver") or None,
+            uid=raw.get("UID") or None,
+            raw=raw,
+        )
