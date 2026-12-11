@@ -8,7 +8,7 @@ from .device import (
     EclipsPairingError,
     EclipsTimeoutError,
 )
-from .models import EclipsState
+from .models import EclipsState, battery_level_from_advertisement
 
 __all__ = [
     "LOCAL_NAME",
@@ -21,4 +21,5 @@ __all__ = [
     "EclipsState",
     "EclipsTimeoutError",
     "Event",
+    "battery_level_from_advertisement",
 ]

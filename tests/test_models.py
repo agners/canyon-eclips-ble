@@ -1,4 +1,5 @@
-from canyon_eclips_ble import EclipsState
+from canyon_eclips_ble import EclipsState, battery_level_from_advertisement
+from canyon_eclips_ble.const import MANUFACTURER_ID
 
 # Captured from a bike on firmware 0.1.2, plugged in and charging.
 REPLY = (
@@ -38,3 +39,13 @@ def test_missing_and_garbage_fields():
     assert state.front_light is None
     assert state.charging is None
     assert state.firmware_version is None
+
+
+def test_battery_level_from_advertisement():
+    # First byte is the SOC %, the rest is the MAC address as ASCII text.
+    mfr = bytes([89]) + b"FA:8F:73:8D:62:64 \x00\x00\x00"
+    assert battery_level_from_advertisement({MANUFACTURER_ID: mfr}) == 89
+    assert battery_level_from_advertisement({MANUFACTURER_ID: b"\x04"}) == 4
+    assert battery_level_from_advertisement({MANUFACTURER_ID: b""}) is None
+    assert battery_level_from_advertisement({}) is None
+    assert battery_level_from_advertisement({0x1234: b"\x50"}) is None

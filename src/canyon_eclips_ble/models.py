@@ -5,7 +5,23 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from .const import MANUFACTURER_ID
+
 _INT_RE = re.compile(r"-?\d+")
+
+
+def battery_level_from_advertisement(manufacturer_data: dict[int, bytes]) -> int | None:
+    """Return the battery level (%) carried in the BLE advertisement.
+
+    The bike advertises under :data:`MANUFACTURER_ID` with the battery state of
+    charge as the first byte of the manufacturer data (the remaining bytes are the
+    MAC address as ASCII text). This lets a client read the battery level passively,
+    without connecting. Returns ``None`` if the data is absent or empty.
+    """
+    data = manufacturer_data.get(MANUFACTURER_ID)
+    if not data:
+        return None
+    return data[0]
 
 
 def _int(value: str | None) -> int | None:
