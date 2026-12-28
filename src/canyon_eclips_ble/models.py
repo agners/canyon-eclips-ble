@@ -47,7 +47,7 @@ class EclipsState:
     battery_level: int | None = None  # SOC, %
     battery_voltage_mv: int | None = None  # VBat
     battery_current_ma: int | None = None  # iBat, positive = charging
-    charge_status: tuple[int, int] | None = None  # Chg, (3, x) seen while charging
+    charge_status: tuple[int, int] | None = None  # Chg, charger-state code: 3 = charging, 255 = idle
     usb_connected: bool | None = None  # USB
     front_light: bool | None = None  # FL
     rear_light: bool | None = None  # RL
@@ -60,8 +60,15 @@ class EclipsState:
 
     @property
     def charging(self) -> bool | None:
-        """Whether the battery is being charged (first ``Chg`` value non-zero)."""
-        return None if self.charge_status is None else self.charge_status[0] != 0
+        """Whether the battery is being charged.
+
+        Based on the battery current (``iBat``): positive means energy is flowing
+        into the battery (from USB or the dynamo), negative means it is
+        discharging. This is more reliable than the ``Chg`` status code, whose
+        first value is a charger-state code (``3`` while charging, ``255`` when
+        idle) rather than a boolean. Returns ``None`` if the current is unknown.
+        """
+        return None if self.battery_current_ma is None else self.battery_current_ma > 0
 
     @classmethod
     def from_text(cls, text: str) -> EclipsState:

@@ -33,6 +33,15 @@ def test_discharging():
     assert state.battery_current_ma == -430
 
 
+def test_idle_on_usb_is_not_charging():
+    # Parked, slight drain: Chg first value is the 255 idle sentinel, but iBat is
+    # negative, so charging must be False (regression: 255 != 0 wrongly read True).
+    state = EclipsState.from_text("Chg: 255, 0\niBat: -7 mA\nUSB: 0\n")
+    assert state.charge_status == (255, 0)
+    assert state.battery_current_ma == -7
+    assert state.charging is False
+
+
 def test_missing_and_garbage_fields():
     state = EclipsState.from_text("SOC: \nnonsense\nFL: x\n")
     assert state.battery_level is None
