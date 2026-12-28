@@ -9,6 +9,12 @@ from .const import MANUFACTURER_ID
 
 _INT_RE = re.compile(r"-?\d+")
 
+# First value of the ``Chg`` field is the charger IC status code.
+CHARGER_NOT_READ = 0xFF  # 255: charger not polled (device asleep) -> readings stale
+# Codes that mean current is flowing into the battery.
+_CHARGING_STATUSES = frozenset({1, 2, 3, 4, 5})  # trickle, pre, fast, taper, top-off
+# (0 = not charging, 6 = charge completed, 255 = not read.)
+
 
 def battery_level_from_advertisement(manufacturer_data: dict[int, bytes]) -> int | None:
     """Return the battery level (%) carried in the BLE advertisement.
@@ -47,7 +53,7 @@ class EclipsState:
     battery_level: int | None = None  # SOC, %
     battery_voltage_mv: int | None = None  # VBat
     battery_current_ma: int | None = None  # iBat, positive = charging
-    charge_status: tuple[int, int] | None = None  # Chg, charger-state code: 3 = charging, 255 = idle
+    charge_status: tuple[int, int] | None = None  # Chg, (charger status code, ?)
     usb_connected: bool | None = None  # USB
     front_light: bool | None = None  # FL
     rear_light: bool | None = None  # RL
@@ -59,16 +65,38 @@ class EclipsState:
     raw: dict[str, str] = field(default_factory=dict, compare=False)
 
     @property
-    def charging(self) -> bool | None:
-        """Whether the battery is being charged.
+    def measurements_live(self) -> bool | None:
+        """Whether the live electrical readings reflect the current state.
 
-        Based on the battery current (``iBat``): positive means energy is flowing
-        into the battery (from USB or the dynamo), negative means it is
-        discharging. This is more reliable than the ``Chg`` status code, whose
-        first value is a charger-state code (``3`` while charging, ``255`` when
-        idle) rather than a boolean. Returns ``None`` if the current is unknown.
+        In the firmware's Sleep state the charger/ADC polling loop is paused to
+        save power, so ``battery_current_ma``, ``battery_voltage_mv`` and
+        ``charge_status`` hold a frozen snapshot and the charger status reads
+        ``255`` (:data:`CHARGER_NOT_READ`). Only ``battery_level`` (SOC) stays
+        live, since the fuel gauge runs autonomously. Returns ``None`` if the
+        ``Chg`` field is absent.
         """
-        return None if self.battery_current_ma is None else self.battery_current_ma > 0
+        if self.charge_status is None:
+            return None
+        return self.charge_status[0] != CHARGER_NOT_READ
+
+    @property
+    def charging(self) -> bool | None:
+        """Whether the battery is actively charging.
+
+        Derived from the ``Chg`` charger status code (first value): ``0`` not
+        charging, ``1`` trickle, ``2`` pre, ``3`` fast, ``4`` taper, ``5``
+        top-off, ``6`` charge completed, ``255`` not read. Returns ``None`` when
+        the status is unknown -- no ``Chg`` field, or ``255`` because the device
+        is asleep and not polling the charger (see :attr:`measurements_live`).
+        The battery may still be charging in hardware while asleep; the firmware
+        simply cannot report it, so ``None`` (unknown) is the honest answer.
+        """
+        if self.charge_status is None:
+            return None
+        status = self.charge_status[0]
+        if status == CHARGER_NOT_READ:
+            return None
+        return status in _CHARGING_STATUSES
 
     @classmethod
     def from_text(cls, text: str) -> EclipsState:

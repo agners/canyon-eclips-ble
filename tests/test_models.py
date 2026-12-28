@@ -14,8 +14,9 @@ def test_parse_reply():
     assert state.battery_level == 6
     assert state.battery_voltage_mv == 7216
     assert state.battery_current_ma == 538
-    assert state.charge_status == (3, 0)
+    assert state.charge_status == (3, 0)  # 3 = fast charging
     assert state.charging is True
+    assert state.measurements_live is True
     assert state.usb_connected is True
     assert state.front_light is False
     assert state.rear_light is True
@@ -27,19 +28,28 @@ def test_parse_reply():
     assert state.raw["VAC1"] == "3789"
 
 
-def test_discharging():
+def test_not_charging():
+    # Awake, Chg status 0 = Not Charging.
     state = EclipsState.from_text("Chg: 0, 2\niBat: -430 mA\n")
     assert state.charging is False
+    assert state.measurements_live is True
     assert state.battery_current_ma == -430
 
 
-def test_idle_on_usb_is_not_charging():
-    # Parked, slight drain: Chg first value is the 255 idle sentinel, but iBat is
-    # negative, so charging must be False (regression: 255 != 0 wrongly read True).
-    state = EclipsState.from_text("Chg: 255, 0\niBat: -7 mA\nUSB: 0\n")
-    assert state.charge_status == (255, 0)
-    assert state.battery_current_ma == -7
+def test_charge_completed_is_not_charging():
+    # Status 6 = Charge Completed (battery full): charging is False, not unknown.
+    state = EclipsState.from_text("Chg: 6, 0\n")
     assert state.charging is False
+    assert state.measurements_live is True
+
+
+def test_asleep_charger_not_read_is_unknown():
+    # Device asleep: Chg reads the 255 "not read" sentinel and iBat/VBat are a
+    # frozen snapshot, so charging and the live measurements are unknown, not False.
+    state = EclipsState.from_text("Chg: 255, 0\niBat: -7 mA\nVBat: 8361 mV\nUSB: 0\n")
+    assert state.charge_status == (255, 0)
+    assert state.charging is None
+    assert state.measurements_live is False
 
 
 def test_missing_and_garbage_fields():
@@ -47,6 +57,7 @@ def test_missing_and_garbage_fields():
     assert state.battery_level is None
     assert state.front_light is None
     assert state.charging is None
+    assert state.measurements_live is None
     assert state.firmware_version is None
 
 
